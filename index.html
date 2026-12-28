@@ -124,6 +124,98 @@ button:hover {
     color: #dc2626;
 }
 
+/* RISE station cards */
+
+.station-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 15px;
+    margin-top: 18px;
+}
+
+.station-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 18px;
+    min-width: 0;
+}
+
+.station-card h3 {
+    color: #142d4e;
+    font-size: 17px;
+    margin: 0 0 8px;
+}
+
+.station-id {
+    color: #64748b;
+    font-size: 12px;
+    margin-bottom: 15px;
+}
+
+.station-values {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.station-reading {
+    background: white;
+    padding: 12px;
+    border-radius: 8px;
+}
+
+.station-reading p {
+    color: #64748b;
+    font-size: 12px;
+    margin: 0 0 8px;
+}
+
+.station-reading strong {
+    font-size: 23px;
+    color: #142d4e;
+}
+
+.station-meta {
+    font-size: 12px;
+    color: #64748b;
+    margin-top: 13px;
+    line-height: 1.6;
+}
+
+.freshness {
+    display: inline-block;
+    padding: 5px 9px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: bold;
+    margin-top: 8px;
+}
+
+.fresh-current {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.fresh-delayed {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.fresh-stale {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.fresh-unknown {
+    background: #e2e8f0;
+    color: #475569;
+}
+
+#stationResults {
+    margin-top: 15px;
+}
+
 footer {
     text-align: center;
     padding: 25px;
@@ -137,9 +229,19 @@ footer {
     }
 }
 
+@media (max-width: 600px) {
+    .station-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
 @media (max-width: 450px) {
     .value {
         font-size: 25px;
+    }
+
+    .station-reading strong {
+        font-size: 20px;
     }
 }
 </style>
@@ -154,6 +256,8 @@ footer {
 </header>
 
 <div class="container">
+
+    <!-- ESP32 SENSOR MONITORING -->
 
     <h2 class="section-title">ESP32 SENSOR MONITORING</h2>
 
@@ -191,44 +295,39 @@ footer {
     <p id="thingspeakStatus">Connecting to ThingSpeak...</p>
     <p class="status" id="sensorTime">Last sensor update: --</p>
 
+
+    <!-- NBRO RISE RAINFALL MONITORING -->
+
     <h2 class="section-title">NBRO / RISE RAINFALL MONITORING</h2>
 
     <div class="card">
 
-        <h3>Select rainfall monitoring station</h3>
+        <h3>Search rainfall monitoring stations</h3>
 
         <input
             type="text"
             id="stationSearch"
-            placeholder="Enter station name or ID (e.g. Kadugannawa or R19)"
+            value="Kadugannawa"
+            placeholder="Enter station name, district or ID"
         >
 
-        <button onclick="selectStation()">Find Station</button>
+        <br>
 
-        <p id="stationName">Selected station: Not selected</p>
+        <button onclick="selectStations()">Search Stations</button>
 
-        <div class="grid">
+        <p id="stationCount" class="status">
+            Waiting for RISE station data...
+        </p>
 
-            <div class="card">
-                <h3>Current Rainfall</h3>
-                <div class="value">
-                    <span id="currentRain">--</span>
-                    <span class="unit">mm</span>
-                </div>
-            </div>
-
-            <div class="card">
-                <h3>Cumulative 24-Hour Rainfall</h3>
-                <div class="value">
-                    <span id="rain24">--</span>
-                    <span class="unit">mm</span>
-                </div>
-            </div>
-
+        <div id="stationResults">
+            Loading rainfall station data...
         </div>
 
         <p id="riseStatus">Connecting to RISE...</p>
-        <p class="status" id="riseTime">Last rainfall update: --</p>
+
+        <p class="status" id="riseTime">
+            Last rainfall update: --
+        </p>
 
     </div>
 
@@ -238,6 +337,7 @@ footer {
     Landslide Risk Monitoring Research Project<br>
     A1 Road - Kandy–Kegalle Section, Sri Lanka
 </footer>
+
 
 <script>
 
@@ -249,9 +349,10 @@ const CHANNEL_ID = "3597466";
 
 // Leave blank for a public channel.
 // For a private channel, enter its Read API Key.
+
 const READ_API_KEY = "";
 
-// Latest field arrangement:
+// Current field arrangement:
 // Field 1 = Overall Tilt
 // Field 2 = Soil Moisture
 // Field 3 = Rainfall Sensor Percentage
@@ -259,6 +360,7 @@ const READ_API_KEY = "";
 const THINGSPEAK_URL =
     `https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?results=1`
     + (READ_API_KEY ? `&api_key=${READ_API_KEY}` : "");
+
 
 // ========================================
 // 2. GET THINGSPEAK SENSOR DATA
@@ -298,6 +400,7 @@ async function getThingSpeakData() {
             formatValue(latest.field3);
 
         if (latest.created_at) {
+
             document.getElementById("sensorTime").textContent =
                 "Last sensor update: " +
                 new Date(latest.created_at).toLocaleString();
@@ -313,22 +416,24 @@ async function getThingSpeakData() {
 
         status.className = "error";
 
-        console.error(error);
+        console.error("ThingSpeak error:", error);
     }
 }
 
+
 // ========================================
-// 3. RISE API CONFIGURATION
+// 3. CLOUDFLARE WORKER CONFIGURATION
 // ========================================
+
+// Your Cloudflare Worker URL
 
 const RISE_URL =
     "https://rise-rainfall-proxy.kaushaniamasha02.workers.dev/";
 
-// Store all rainfall stations
+// Store all RISE rainfall stations
+
 let rainfallStations = [];
 
-// Selected station
-let selectedStation = null;
 
 // ========================================
 // 4. GET RISE RAINFALL DATA
@@ -348,34 +453,35 @@ async function getRISERainfall() {
 
         const data = await response.json();
 
-        if (!Array.isArray(data.stations)) {
-            throw new Error("Invalid RISE data format");
+        // Support both possible response structures:
+        // data.stations
+        // data.data.stations
+
+        const stations =
+            data.stations ||
+            (data.data && data.data.stations);
+
+        if (!Array.isArray(stations)) {
+            throw new Error("Station data not found in RISE response");
         }
 
-        rainfallStations = data.stations;
+        rainfallStations = stations;
 
-        // Display source and availability
-        const source = data.network || "Unknown";
+        // Display the stations matching the search field
+
+        selectStations();
+
+        const source =
+            data.source ||
+            data.network ||
+            "NBRO RISE";
+
         const mode = data.mode || "Unknown";
-
-        if (!selectedStation) {
-
-            const query = document.getElementById("stationSearch")
-                .value.trim();
-
-            if (query) {
-                selectStation();
-            }
-        }
-
-        if (selectedStation) {
-            updateRainfallDisplay();
-        }
 
         status.textContent =
             "RISE connected | Source: " + source +
             " | Mode: " + mode +
-            " | Data status: " + data.data_status;
+            " | Data status: " + (data.data_status || "Unknown");
 
         status.className =
             data.data_status === "available" ? "good" : "warning";
@@ -393,126 +499,255 @@ async function getRISERainfall() {
 
         status.className = "error";
 
+        document.getElementById("stationResults").textContent =
+            "Unable to retrieve rainfall station data.";
+
         console.error("RISE error:", error);
     }
 }
 
+
 // ========================================
-// 5. SELECT RAINFALL STATION
+// 5. SEARCH AND DISPLAY ALL MATCHING STATIONS
 // ========================================
 
-function selectStation() {
+function selectStations() {
 
     const query = document.getElementById("stationSearch")
         .value.trim().toLowerCase();
 
-    if (!query) {
-        alert("Please enter a station name or ID.");
+    const results = document.getElementById("stationResults");
+
+    const count = document.getElementById("stationCount");
+
+    if (!rainfallStations.length) {
+
+        results.textContent = "RISE station data is not available yet.";
+
         return;
     }
 
-    const match = rainfallStations.find(station => {
+    if (!query) {
 
-        const name = String(station.name || "").toLowerCase();
-        const label = String(station.label || "").toLowerCase();
-        const id = String(station.id || "").toLowerCase();
+        results.textContent = "Please enter a station name or ID.";
 
-        return name === query ||
-               label === query ||
-               id === query;
+        count.textContent = "No search entered.";
 
-    }) || rainfallStations.find(station => {
+        return;
+    }
 
-        const name = String(station.name || "").toLowerCase();
-        const label = String(station.label || "").toLowerCase();
-        const id = String(station.id || "").toLowerCase();
+    // Search station name, label, ID, district and popup information.
 
-        return name.includes(query) ||
-               label.includes(query) ||
-               id.includes(query);
+    const matchingStations = rainfallStations.filter(station => {
+
+        const searchText = [
+            station.name,
+            station.label,
+            station.id,
+            station.district,
+            station.popup_html
+        ]
+        .map(value => String(value || ""))
+        .join(" ")
+        .toLowerCase();
+
+        return searchText.includes(query);
+    });
+
+    count.textContent =
+        matchingStations.length +
+        " matching station(s) found.";
+
+    // Clear previous results
+
+    results.innerHTML = "";
+
+    if (matchingStations.length === 0) {
+
+        results.textContent =
+            "No matching stations found. Try another station name or ID.";
+
+        return;
+    }
+
+    const stationGrid = document.createElement("div");
+
+    stationGrid.className = "station-grid";
+
+    matchingStations.forEach(station => {
+
+        stationGrid.appendChild(createStationCard(station));
 
     });
 
-    if (!match) {
-
-        selectedStation = null;
-
-        document.getElementById("stationName").textContent =
-            "Station not found. Check the station name or ID.";
-
-        document.getElementById("currentRain").textContent = "--";
-        document.getElementById("rain24").textContent = "--";
-
-        return;
-    }
-
-    selectedStation = match;
-
-    updateRainfallDisplay();
+    results.appendChild(stationGrid);
 }
 
+
 // ========================================
-// 6. DISPLAY RAINFALL VALUES
+// 6. CREATE EACH RISE STATION CARD
 // ========================================
 
-function updateRainfallDisplay() {
+function createStationCard(station) {
 
-    if (!selectedStation) return;
+    const card = document.createElement("div");
 
-    const station = selectedStation;
+    card.className = "station-card";
 
-    document.getElementById("stationName").textContent =
-        "Selected station: " +
-        (station.label || station.name) +
-        " (" + station.id + ")" +
-        " | " + (station.freshness_status || "Unknown");
+    // Station name
 
-    // Current rainfall in mm
-    document.getElementById("currentRain").textContent =
-        formatValue(station.current_mm);
+    const heading = document.createElement("h3");
 
-    // Cumulative rainfall over 24 hours in mm
-    document.getElementById("rain24").textContent =
-        formatValue(station.rain_24h_mm);
+    heading.textContent =
+        station.label ||
+        station.name ||
+        "Unknown Station";
 
-    if (station.last_data) {
+    card.appendChild(heading);
 
-        document.getElementById("riseTime").textContent =
-            "Station last reading: " + station.last_data;
+    // Station ID
+
+    const id = document.createElement("div");
+
+    id.className = "station-id";
+
+    id.textContent =
+        "Station ID: " + (station.id || "Unavailable");
+
+    card.appendChild(id);
+
+    // Rainfall values
+
+    const values = document.createElement("div");
+
+    values.className = "station-values";
+
+    values.appendChild(
+        createReading(
+            "Current Rainfall",
+            station.current_mm,
+            "mm"
+        )
+    );
+
+    values.appendChild(
+        createReading(
+            "24-Hour Rainfall",
+            station.rain_24h_mm,
+            "mm"
+        )
+    );
+
+    card.appendChild(values);
+
+    // Observation time
+
+    const meta = document.createElement("div");
+
+    meta.className = "station-meta";
+
+    const observationTime =
+        station.last_update ||
+        station.last_data ||
+        station.observed_at_utc ||
+        "Unavailable";
+
+    meta.textContent =
+        "Last observation: " + observationTime;
+
+    if (
+        station.data_age_minutes !== null &&
+        station.data_age_minutes !== undefined
+    ) {
+
+        meta.textContent +=
+            " | Data age: " +
+            Number(station.data_age_minutes).toFixed(1) +
+            " minutes";
     }
 
-    // Do not treat stale or incomplete readings as live data.
-    if (station.freshness_status !== "current") {
+    card.appendChild(meta);
 
-        document.getElementById("riseStatus").textContent =
-            "Warning: Station reading is " +
-            (station.freshness_status || "unknown") +
-            ". Check data freshness before using it.";
+    // Freshness status
 
-        document.getElementById("riseStatus").className = "warning";
+    const freshness = String(
+        station.freshness_status || "unknown"
+    ).toLowerCase();
 
-    } else {
+    const badge = document.createElement("span");
 
-        document.getElementById("riseStatus").textContent =
-            "Selected station data is current.";
+    badge.className = "freshness " + getFreshnessClass(freshness);
 
-        document.getElementById("riseStatus").className = "good";
-    }
+    badge.textContent = freshness.toUpperCase();
 
-    if (station.rain_24h_mm === null) {
-        document.getElementById("riseStatus").textContent +=
-            " The 24-hour rainfall history is incomplete.";
-        document.getElementById("riseStatus").className = "warning";
-    }
+    card.appendChild(badge);
+
+    return card;
 }
 
+
 // ========================================
-// 7. FORMAT SENSOR VALUES
+// 7. CREATE RAINFALL READING
+// ========================================
+
+function createReading(label, value, unit) {
+
+    const reading = document.createElement("div");
+
+    reading.className = "station-reading";
+
+    const title = document.createElement("p");
+
+    title.textContent = label;
+
+    const number = document.createElement("strong");
+
+    const formatted = formatValue(value);
+
+    number.textContent =
+        formatted === "--" ? "Unavailable" : formatted + " " + unit;
+
+    reading.appendChild(title);
+
+    reading.appendChild(number);
+
+    return reading;
+}
+
+
+// ========================================
+// 8. FRESHNESS STATUS COLOURS
+// ========================================
+
+function getFreshnessClass(status) {
+
+    if (status === "current") {
+        return "fresh-current";
+    }
+
+    if (status === "delayed") {
+        return "fresh-delayed";
+    }
+
+    if (status === "stale") {
+        return "fresh-stale";
+    }
+
+    return "fresh-unknown";
+}
+
+
+// ========================================
+// 9. FORMAT SENSOR VALUES
 // ========================================
 
 function formatValue(value) {
 
-    if (value === null || value === undefined || value === "") {
+    if (
+        value === null ||
+        value === undefined ||
+        value === ""
+    ) {
         return "--";
     }
 
@@ -525,16 +760,20 @@ function formatValue(value) {
     return number.toFixed(2);
 }
 
+
 // ========================================
-// 8. AUTOMATIC DATA REFRESH
+// 10. AUTOMATIC DATA REFRESH
 // ========================================
 
 // ThingSpeak refresh: every 20 seconds
+
 getThingSpeakData();
 
 setInterval(getThingSpeakData, 20000);
 
+
 // RISE refresh: every 10 minutes
+
 getRISERainfall();
 
 setInterval(getRISERainfall, 600000);
@@ -543,3 +782,4 @@ setInterval(getRISERainfall, 600000);
 
 </body>
 </html>
+
