@@ -1,0 +1,545 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Landslide Monitoring Dashboard</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+    color: #1e293b;
+}
+
+header {
+    background: #142d4e;
+    color: white;
+    padding: 25px 15px;
+    text-align: center;
+}
+
+header h1 {
+    margin: 0 0 10px;
+    font-size: 25px;
+}
+
+header p {
+    margin: 5px;
+    color: #cbd5e1;
+}
+
+.container {
+    max-width: 1100px;
+    margin: 25px auto;
+    padding: 0 15px;
+}
+
+.section-title {
+    margin: 25px 0 15px;
+    color: #142d4e;
+    font-size: 20px;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 15px;
+}
+
+.card {
+    background: white;
+    border-radius: 12px;
+    padding: 22px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+
+.card h3 {
+    margin: 0 0 15px;
+    font-size: 15px;
+    color: #64748b;
+}
+
+.value {
+    font-size: 30px;
+    font-weight: bold;
+    color: #142d4e;
+}
+
+.unit {
+    font-size: 15px;
+    color: #64748b;
+}
+
+.status {
+    font-size: 12px;
+    margin-top: 12px;
+    color: #64748b;
+}
+
+input {
+    padding: 12px;
+    width: 100%;
+    max-width: 400px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    font-size: 14px;
+}
+
+button {
+    padding: 12px 18px;
+    border: none;
+    background: #1675b9;
+    color: white;
+    border-radius: 7px;
+    cursor: pointer;
+    margin-top: 10px;
+}
+
+button:hover {
+    background: #105b91;
+}
+
+#riseStatus, #thingspeakStatus {
+    font-size: 13px;
+    margin-top: 12px;
+}
+
+.good {
+    color: #15803d;
+}
+
+.warning {
+    color: #d97706;
+}
+
+.error {
+    color: #dc2626;
+}
+
+footer {
+    text-align: center;
+    padding: 25px;
+    color: #64748b;
+    font-size: 12px;
+}
+
+@media (min-width: 700px) {
+    .grid {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+@media (max-width: 450px) {
+    .value {
+        font-size: 25px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>LANDSLIDE MONITORING SYSTEM</h1>
+    <p>A1 Road - Kandy to Kegalle Section</p>
+    <p>Sri Lanka</p>
+</header>
+
+<div class="container">
+
+    <h2 class="section-title">ESP32 SENSOR MONITORING</h2>
+
+    <div class="grid">
+
+        <div class="card">
+            <h3>Overall Tilt Angle</h3>
+            <div class="value">
+                <span id="tilt">--</span>
+                <span class="unit">°</span>
+            </div>
+            <div class="status">MPU6050 Sensor</div>
+        </div>
+
+        <div class="card">
+            <h3>Soil Moisture</h3>
+            <div class="value">
+                <span id="moisture">--</span>
+                <span class="unit">%</span>
+            </div>
+            <div class="status">Capacitive Soil Moisture Sensor</div>
+        </div>
+
+        <div class="card">
+            <h3>Rainfall Sensor Reading</h3>
+            <div class="value">
+                <span id="rainSensor">--</span>
+                <span class="unit">%</span>
+            </div>
+            <div class="status">ESP32 Rainfall Sensor</div>
+        </div>
+
+    </div>
+
+    <p id="thingspeakStatus">Connecting to ThingSpeak...</p>
+    <p class="status" id="sensorTime">Last sensor update: --</p>
+
+    <h2 class="section-title">NBRO / RISE RAINFALL MONITORING</h2>
+
+    <div class="card">
+
+        <h3>Select rainfall monitoring station</h3>
+
+        <input
+            type="text"
+            id="stationSearch"
+            placeholder="Enter station name or ID (e.g. Kadugannawa or R19)"
+        >
+
+        <button onclick="selectStation()">Find Station</button>
+
+        <p id="stationName">Selected station: Not selected</p>
+
+        <div class="grid">
+
+            <div class="card">
+                <h3>Current Rainfall</h3>
+                <div class="value">
+                    <span id="currentRain">--</span>
+                    <span class="unit">mm</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Cumulative 24-Hour Rainfall</h3>
+                <div class="value">
+                    <span id="rain24">--</span>
+                    <span class="unit">mm</span>
+                </div>
+            </div>
+
+        </div>
+
+        <p id="riseStatus">Connecting to RISE...</p>
+        <p class="status" id="riseTime">Last rainfall update: --</p>
+
+    </div>
+
+</div>
+
+<footer>
+    Landslide Risk Monitoring Research Project<br>
+    A1 Road - Kandy–Kegalle Section, Sri Lanka
+</footer>
+
+<script>
+
+// ========================================
+// 1. THINGSPEAK CONFIGURATION
+// ========================================
+
+const CHANNEL_ID = "3597466";
+
+// Leave blank for a public channel.
+// For a private channel, enter its Read API Key.
+const READ_API_KEY = "";
+
+// Latest field arrangement:
+// Field 1 = Overall Tilt
+// Field 2 = Soil Moisture
+// Field 3 = Rainfall Sensor Percentage
+
+const THINGSPEAK_URL =
+    `https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?results=1`
+    + (READ_API_KEY ? `&api_key=${READ_API_KEY}` : "");
+
+// ========================================
+// 2. GET THINGSPEAK SENSOR DATA
+// ========================================
+
+async function getThingSpeakData() {
+
+    const status = document.getElementById("thingspeakStatus");
+
+    try {
+
+        const response = await fetch(THINGSPEAK_URL);
+
+        if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+        }
+
+        const data = await response.json();
+
+        if (!data.feeds || data.feeds.length === 0) {
+            throw new Error("No sensor readings available");
+        }
+
+        const latest = data.feeds[data.feeds.length - 1];
+
+        // Field 1: Overall tilt
+        // Field 2: Soil moisture
+        // Field 3: Rainfall sensor percentage
+
+        document.getElementById("tilt").textContent =
+            formatValue(latest.field1);
+
+        document.getElementById("moisture").textContent =
+            formatValue(latest.field2);
+
+        document.getElementById("rainSensor").textContent =
+            formatValue(latest.field3);
+
+        if (latest.created_at) {
+            document.getElementById("sensorTime").textContent =
+                "Last sensor update: " +
+                new Date(latest.created_at).toLocaleString();
+        }
+
+        status.textContent = "ThingSpeak connection successful";
+        status.className = "good";
+
+    } catch (error) {
+
+        status.textContent =
+            "ThingSpeak error: " + error.message;
+
+        status.className = "error";
+
+        console.error(error);
+    }
+}
+
+// ========================================
+// 3. RISE API CONFIGURATION
+// ========================================
+
+const RISE_URL =
+    "https://risesrilanka.org/api/rainfall";
+
+// Store all rainfall stations
+let rainfallStations = [];
+
+// Selected station
+let selectedStation = null;
+
+// ========================================
+// 4. GET RISE RAINFALL DATA
+// ========================================
+
+async function getRISERainfall() {
+
+    const status = document.getElementById("riseStatus");
+
+    try {
+
+        const response = await fetch(RISE_URL);
+
+        if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data.stations)) {
+            throw new Error("Invalid RISE data format");
+        }
+
+        rainfallStations = data.stations;
+
+        // Display source and availability
+        const source = data.network || "Unknown";
+        const mode = data.mode || "Unknown";
+
+        if (!selectedStation) {
+
+            const query = document.getElementById("stationSearch")
+                .value.trim();
+
+            if (query) {
+                selectStation();
+            }
+        }
+
+        if (selectedStation) {
+            updateRainfallDisplay();
+        }
+
+        status.textContent =
+            "RISE connected | Source: " + source +
+            " | Mode: " + mode +
+            " | Data status: " + data.data_status;
+
+        status.className =
+            data.data_status === "available" ? "good" : "warning";
+
+        document.getElementById("riseTime").textContent =
+            "API fetched: " +
+            (data.fetched_at
+                ? new Date(data.fetched_at).toLocaleString()
+                : "Not available");
+
+    } catch (error) {
+
+        status.textContent =
+            "RISE connection error: " + error.message;
+
+        status.className = "error";
+
+        console.error("RISE error:", error);
+    }
+}
+
+// ========================================
+// 5. SELECT RAINFALL STATION
+// ========================================
+
+function selectStation() {
+
+    const query = document.getElementById("stationSearch")
+        .value.trim().toLowerCase();
+
+    if (!query) {
+        alert("Please enter a station name or ID.");
+        return;
+    }
+
+    const match = rainfallStations.find(station => {
+
+        const name = String(station.name || "").toLowerCase();
+        const label = String(station.label || "").toLowerCase();
+        const id = String(station.id || "").toLowerCase();
+
+        return name === query ||
+               label === query ||
+               id === query;
+
+    }) || rainfallStations.find(station => {
+
+        const name = String(station.name || "").toLowerCase();
+        const label = String(station.label || "").toLowerCase();
+        const id = String(station.id || "").toLowerCase();
+
+        return name.includes(query) ||
+               label.includes(query) ||
+               id.includes(query);
+
+    });
+
+    if (!match) {
+
+        selectedStation = null;
+
+        document.getElementById("stationName").textContent =
+            "Station not found. Check the station name or ID.";
+
+        document.getElementById("currentRain").textContent = "--";
+        document.getElementById("rain24").textContent = "--";
+
+        return;
+    }
+
+    selectedStation = match;
+
+    updateRainfallDisplay();
+}
+
+// ========================================
+// 6. DISPLAY RAINFALL VALUES
+// ========================================
+
+function updateRainfallDisplay() {
+
+    if (!selectedStation) return;
+
+    const station = selectedStation;
+
+    document.getElementById("stationName").textContent =
+        "Selected station: " +
+        (station.label || station.name) +
+        " (" + station.id + ")" +
+        " | " + (station.freshness_status || "Unknown");
+
+    // Current rainfall in mm
+    document.getElementById("currentRain").textContent =
+        formatValue(station.current_mm);
+
+    // Cumulative rainfall over 24 hours in mm
+    document.getElementById("rain24").textContent =
+        formatValue(station.rain_24h_mm);
+
+    if (station.last_data) {
+
+        document.getElementById("riseTime").textContent =
+            "Station last reading: " + station.last_data;
+    }
+
+    // Do not treat stale or incomplete readings as live data.
+    if (station.freshness_status !== "current") {
+
+        document.getElementById("riseStatus").textContent =
+            "Warning: Station reading is " +
+            (station.freshness_status || "unknown") +
+            ". Check data freshness before using it.";
+
+        document.getElementById("riseStatus").className = "warning";
+
+    } else {
+
+        document.getElementById("riseStatus").textContent =
+            "Selected station data is current.";
+
+        document.getElementById("riseStatus").className = "good";
+    }
+
+    if (station.rain_24h_mm === null) {
+        document.getElementById("riseStatus").textContent +=
+            " The 24-hour rainfall history is incomplete.";
+        document.getElementById("riseStatus").className = "warning";
+    }
+}
+
+// ========================================
+// 7. FORMAT SENSOR VALUES
+// ========================================
+
+function formatValue(value) {
+
+    if (value === null || value === undefined || value === "") {
+        return "--";
+    }
+
+    const number = Number(value);
+
+    if (!Number.isFinite(number)) {
+        return "--";
+    }
+
+    return number.toFixed(2);
+}
+
+// ========================================
+// 8. AUTOMATIC DATA REFRESH
+// ========================================
+
+// ThingSpeak refresh: every 20 seconds
+getThingSpeakData();
+
+setInterval(getThingSpeakData, 20000);
+
+// RISE refresh: every 10 minutes
+getRISERainfall();
+
+setInterval(getRISERainfall, 600000);
+
+</script>
+
+</body>
+</html>
